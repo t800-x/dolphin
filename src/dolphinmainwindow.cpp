@@ -86,6 +86,7 @@
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QPainter>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSharedPointer>
@@ -93,6 +94,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QtConcurrentRun>
 #include <dolphindebug.h>
 
@@ -170,6 +172,8 @@ DolphinMainWindow::DolphinMainWindow()
     }
 
     setAcceptDrops(true);
+    // Required so that the places sidebar can let the window behind it shine through.
+    setAttribute(Qt::WA_TranslucentBackground);
 
     auto *navigatorsWidgetAction = new DolphinNavigatorsWidgetAction(this);
     actionCollection()->addAction(QStringLiteral("url_navigators"), navigatorsWidgetAction);
@@ -254,6 +258,8 @@ DolphinMainWindow::DolphinMainWindow()
         addHamburgerMenuToToolbar();
     }
 
+    moveToolBarToCentralArea();
+
     updateAllowedToolbarAreas();
     updateNavigatorsBackground();
 
@@ -287,6 +293,15 @@ DolphinMainWindow::~DolphinMainWindow()
     const auto docks = findChildren<DolphinDockWidget *>();
     for (DolphinDockWidget *dock : docks) {
         disconnect(dock, &DolphinDockWidget::visibilityChanged, this, nullptr);
+    }
+
+    // The toolbar normally is destroyed as a child of the main window. It was moved into
+    // the central area at startup, so move it back to keep the destruction order intact.
+    if (auto *toolbar = findChild<KToolBar *>(QStringLiteral("mainToolBar"))) {
+        if (centralWidget() && centralWidget()->layout()) {
+            centralWidget()->layout()->removeWidget(toolbar);
+        }
+        toolbar->setParent(this);
     }
 }
 
@@ -626,6 +641,21 @@ void DolphinMainWindow::showEvent(QShowEvent *event)
     if (!event->spontaneous() && m_activeViewContainer) {
         m_activeViewContainer->view()->setFocus();
     }
+}
+
+void DolphinMainWindow::paintEvent(QPaintEvent *event)
+{
+    // The window is translucent so that the places sidebar can show what is behind it.
+    // Paint the opaque background everywhere else.
+    QRegion region = event->region();
+    QWidget *placesDock = m_placesPanel ? m_placesPanel->parentWidget() : nullptr;
+    if (placesDock && placesDock->isVisible() && !placesDock->isWindow()) {
+        region -= placesDock->geometry();
+    }
+
+    QPainter painter(this);
+    painter.setClipRegion(region);
+    painter.fillRect(event->rect(), palette().color(QPalette::Window));
 }
 
 void DolphinMainWindow::closeEvent(QCloseEvent *event)
@@ -2987,6 +3017,44 @@ void DolphinMainWindow::updateSplitActions()
     m_splitViewMenuAction->setIcon(m_splitViewAction->icon());
 }
 
+void DolphinMainWindow::moveToolBarToCentralArea()
+{
+    KToolBar *toolbar = toolBar();
+    if (!toolbar) {
+        return;
+    }
+
+    QVBoxLayout *centralLayout = nullptr;
+    if (QWidget *central = centralWidget()) {
+        centralLayout = qobject_cast<QVBoxLayout *>(central->layout());
+    }
+
+    if (centralLayout && centralLayout->indexOf(toolbar) >= 0) {
+        return;
+    }
+
+    // The toolbar area always spans the full width of the window, above the dock areas.
+    // Moving the toolbar into the central widget lets the side panels occupy the full
+    // height of the window, with the toolbar starting to the right of them.
+    const bool toolbarWasHidden = toolbar->isHidden();
+    removeToolBar(toolbar);
+
+    if (!centralLayout) {
+        QWidget *content = takeCentralWidget();
+        auto *central = new QWidget(this);
+        centralLayout = new QVBoxLayout(central);
+        centralLayout->setContentsMargins(0, 0, 0, 0);
+        centralLayout->setSpacing(0);
+        if (content) {
+            centralLayout->addWidget(content);
+        }
+        setCentralWidget(central);
+    }
+
+    centralLayout->insertWidget(0, toolbar);
+    toolbar->setVisible(!toolbarWasHidden);
+}
+
 void DolphinMainWindow::updateAllowedToolbarAreas()
 {
     auto navigators = static_cast<DolphinNavigatorsWidgetAction *>(actionCollection()->action(QStringLiteral("url_navigators")));
@@ -3194,6 +3262,7 @@ void DolphinMainWindow::saveNewToolbarConfig()
     updateAllowedToolbarAreas();
     updateNavigatorsBackground();
     (static_cast<KHamburgerMenu *>(actionCollection()->action(KStandardAction::name(KStandardAction::HamburgerMenu))))->hideActionsOf(toolBar());
+    moveToolBarToCentralArea();
 }
 
 void DolphinMainWindow::toggleTerminalPanelFocus()

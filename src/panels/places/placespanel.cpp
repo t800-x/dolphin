@@ -17,6 +17,7 @@
 #include "settings/dolphinsettingsdialog.h"
 #include "views/draganddrophelper.h"
 
+#include <KColorUtils>
 #include <KFilePlacesModel>
 #include <KIO/DropJob>
 #include <KIO/Job>
@@ -26,9 +27,20 @@
 #include <QIcon>
 #include <QMenu>
 #include <QMimeData>
+#include <QPainter>
 #include <QShowEvent>
 
 #include <Solid/StorageAccess>
+
+namespace
+{
+// Margin between the places items and the panel edges.
+constexpr int PillSideMargin = 12;
+// Opacity of the sidebar background.
+constexpr qreal SidebarBackgroundOpacity = 0.75;
+// Margin that KFilePlacesViewDelegate hardcodes around the item contents.
+constexpr int PlacesDelegateMargin = 4;
+} // namespace
 
 PlacesPanel::PlacesPanel(QWidget *parent)
     : KFilePlacesView(parent)
@@ -37,6 +49,26 @@ PlacesPanel::PlacesPanel(QWidget *parent)
     connect(this, &PlacesPanel::urlsDropped, this, &PlacesPanel::slotUrlsDropped);
 
     setAutoResizeItemsEnabled(false);
+
+    // Paint the sidebar background ourselves: the system background color at 75% alpha.
+    QPalette panelPalette = palette();
+    m_defaultWindowText = panelPalette.color(QPalette::WindowText);
+    QColor panelBackground = panelPalette.color(QPalette::Window);
+    panelBackground.setAlphaF(SidebarBackgroundOpacity);
+    panelPalette.setColor(QPalette::Window, panelBackground);
+
+    // The icon engine of symbolic icons uses WindowText for their main color, while the
+    // item labels are drawn with Text, so this only tints the icons. Use the system accent
+    // color if it is usable, and a brighter variant of it. The section headers are redrawn
+    // with the default WindowText in paintEvent().
+    QColor accent = panelPalette.color(QPalette::Accent);
+    if (!accent.isValid() || KColorUtils::contrastRatio(accent, panelBackground) < 2.0) {
+        accent = panelPalette.color(QPalette::Highlight);
+    }
+    panelPalette.setColor(QPalette::WindowText, KColorUtils::lighten(accent, 0.2));
+
+    setPalette(panelPalette);
+    setAutoFillBackground(true);
 
     setTeardownFunction([this](const QModelIndex &index) {
         slotTearDownRequested(index);
@@ -74,6 +106,11 @@ PlacesPanel::PlacesPanel(QWidget *parent)
     auto *placesModel = DolphinPlacesModelSingleton::instance().placesModel();
     setModel(placesModel);
 
+    // Keep the items' hover and selection pill away from the panel edges, and give the
+    // sidebar the same margin at the top. The padding inside the items is hardcoded in
+    // KIO's KFilePlacesViewDelegate.
+    setViewportMargins(PillSideMargin, PillSideMargin, PillSideMargin, 0);
+
     connect(placesModel, &KFilePlacesModel::errorMessage, this, &PlacesPanel::errorMessage);
     connect(placesModel, &KFilePlacesModel::teardownDone, this, &PlacesPanel::slotTearDownDone);
 
@@ -90,6 +127,78 @@ PlacesPanel::~PlacesPanel() = default;
 void PlacesPanel::setUrl(const QUrl &url)
 {
     KFilePlacesView::setUrl(url);
+}
+
+void PlacesPanel::paintEvent(QPaintEvent *event)
+{
+    // KFilePlacesView leaves the viewport background transparent. Fill it with the
+    // system background color so that the sidebar composites predictably: exactly
+    // 75% opaque, regardless of what has been painted behind it.
+    const QColor background = palette().color(QPalette::Window);
+    {
+        QPainter painter(viewport());
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(event->rect(), background);
+    }
+
+    KFilePlacesView::paintEvent(event);
+
+    // The section headers are drawn by KFilePlacesViewDelegate with QPalette::WindowText,
+    // which is the accent color used to tint the icons. Redraw them with the default color
+    // and a medium font weight.
+    QFont headerFont = font();
+    headerFont.setWeight(QFont::Medium);
+
+    QPainter painter(viewport());
+    for (int row = 0; row < model()->rowCount(); ++row) {
+        const QModelIndex index = model()->index(row, 0);
+        if (!isSectionHeader(index)) {
+            continue;
+        }
+
+        const QRect itemRect = visualRect(index);
+        QRect headerRect = itemRect;
+        headerRect.setHeight(sectionHeaderHeight());
+        if (!headerRect.intersects(event->rect())) {
+            continue;
+        }
+
+        painter.save();
+        painter.setClipRect(headerRect);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(headerRect, background);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        painter.setFont(headerFont);
+
+        QStyleOptionViewItem option;
+        initViewItemOption(&option);
+        option.rect = itemRect;
+        option.font = headerFont;
+        option.palette.setColor(QPalette::WindowText, m_defaultWindowText);
+        itemDelegate()->paint(&painter, option, index);
+        painter.restore();
+    }
+}
+
+bool PlacesPanel::isSectionHeader(const QModelIndex &index) const
+{
+    if (!index.isValid() || isRowHidden(index.row())) {
+        return false;
+    }
+    const QVariant group = index.data(KFilePlacesModel::GroupRole);
+    for (int row = index.row() - 1; row >= 0; --row) {
+        if (!isRowHidden(row)) {
+            return group != model()->index(row, 0).data(KFilePlacesModel::GroupRole);
+        }
+    }
+    return true;
+}
+
+int PlacesPanel::sectionHeaderHeight() const
+{
+    // Mirrors KFilePlacesViewDelegate::sectionHeaderHeight().
+    const int itemSpacing = PlacesDelegateMargin + spacing();
+    return fontMetrics().height() + 3 * itemSpacing;
 }
 
 QList<QAction *> PlacesPanel::customContextMenuActions() const

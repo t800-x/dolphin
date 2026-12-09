@@ -12,6 +12,7 @@
 #include "panels/panel.h"
 
 #include <KFilePlacesView>
+#include <QColor>
 #include <QUrl>
 
 #include <Solid/SolidNamespace> // Solid::ErrorType
@@ -55,6 +56,7 @@ Q_SIGNALS:
 
 protected:
     void dragMoveEvent(QDragMoveEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
 
 private Q_SLOTS:
     void slotConfigureTrash();
@@ -68,6 +70,8 @@ private Q_SLOTS:
 
 private:
     void connectDeviceSignals(const QModelIndex &idx);
+    bool isSectionHeader(const QModelIndex &index) const;
+    int sectionHeaderHeight() const;
 
     QList<QAction *> m_customContextMenuActions;
 
@@ -76,6 +80,8 @@ private:
     std::unique_ptr<QAction> m_configureTrashAction;
     std::unique_ptr<QAction> m_openInSplitView;
     QAction *m_lockPanelsAction;
+
+    QColor m_defaultWindowText;
 };
 
 #endif // PLACESPANEL_H

@@ -274,6 +274,9 @@ protected:
     /** @see QWidget::showEvent() */
     void showEvent(QShowEvent *event) override;
 
+    /** @see QWidget::paintEvent() */
+    void paintEvent(QPaintEvent *event) override;
+
     /** @see QMainWindow::closeEvent() */
     void closeEvent(QCloseEvent *event) override;
 
@@ -732,6 +735,13 @@ private:
      * Sets the window sides the toolbar may be moved to based on toolbar contents.
      */
     void updateAllowedToolbarAreas();
+
+    /**
+     * Moves the main toolbar out of the toolbar area into the central widget, so that
+     * the side panels span the full height of the window and the toolbar only starts
+     * to the right of them.
+     */
+    void moveToolBarToCentralArea();
 
     /**
      * Sets the background of the location bar(s) on if they are inside the toolbar,
