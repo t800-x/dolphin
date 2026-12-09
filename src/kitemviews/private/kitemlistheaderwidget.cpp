@@ -6,12 +6,15 @@
  */
 
 #include "kitemlistheaderwidget.h"
+#include "kfrostedglass.h"
 #include "kitemviews/kitemmodelbase.h"
 
 #include <QApplication>
 #include <QGraphicsSceneHoverEvent>
+#include <QGraphicsView>
 #include <QPainter>
 #include <QStyleOptionHeader>
+#include <QTimer>
 
 namespace
 {
@@ -53,10 +56,15 @@ KItemListHeaderWidget::KItemListHeaderWidget(QGraphicsWidget *parent)
     , m_pressedRoleIndex(-1)
     , m_pressedMousePos()
     , m_movingRole()
+    , m_backdropEnabled(false)
 {
     m_movingRole.x = 0;
     m_movingRole.xDec = 0;
     m_movingRole.index = -1;
+
+    m_backdropTimer.setSingleShot(true);
+    m_backdropTimer.setInterval(16);
+    connect(&m_backdropTimer, &QTimer::timeout, this, &KItemListHeaderWidget::updateBackdrop);
 
     setAcceptHoverEvents(true);
     // TODO update when font changes at runtime
@@ -203,6 +211,13 @@ void KItemListHeaderWidget::paint(QPainter *painter, const QStyleOptionGraphicsI
         return;
     }
 
+    // Frosted glass showing the content that scrolls below the header.
+    if (m_backdropEnabled && !m_backdrop.isNull()) {
+        painter->drawImage(QRectF(QPointF(0, 0), size()), m_backdrop);
+        // Let the backdrop shine through the header chrome.
+        painter->setOpacity(0.75);
+    }
+
     // Draw roles
     painter->setFont(font());
     painter->setPen(palette().text().color());
@@ -218,8 +233,65 @@ void KItemListHeaderWidget::paint(QPainter *painter, const QStyleOptionGraphicsI
     }
 
     if (!m_movingRole.pixmap.isNull()) {
+        painter->setOpacity(1.0);
         painter->drawPixmap(m_movingRole.x, 0, m_movingRole.pixmap);
     }
+}
+
+void KItemListHeaderWidget::setBackdropEnabled(bool enabled)
+{
+    if (m_backdropEnabled == enabled) {
+        return;
+    }
+
+    m_backdropEnabled = enabled;
+    if (enabled) {
+        scheduleBackdropUpdate();
+    } else {
+        m_backdropTimer.stop();
+        m_backdrop = QImage();
+    }
+    update();
+}
+
+void KItemListHeaderWidget::scheduleBackdropUpdate()
+{
+    if (m_backdropEnabled && !m_backdropTimer.isActive()) {
+        m_backdropTimer.start();
+    }
+}
+
+void KItemListHeaderWidget::updateBackdrop()
+{
+    if (!m_backdropEnabled || !scene() || !isVisible() || size().isEmpty()) {
+        return;
+    }
+
+    const QList<QGraphicsView *> views = scene()->views();
+    if (views.isEmpty()) {
+        return;
+    }
+    QGraphicsView *view = views.constFirst();
+    const qreal dpr = view->viewport()->devicePixelRatioF();
+    const QSize physicalSize(qRound(size().width() * dpr), qRound(size().height() * dpr));
+
+    // Take the strip right below the header: it shows the content that scrolls
+    // underneath, and unlike the header's own rect it excludes the header itself.
+    const QRectF source = mapRectToScene(QRectF(0, size().height(), size().width(), size().height()));
+    const QRect sourceRect = view->mapFromScene(source).boundingRect().intersected(view->viewport()->rect());
+    if (sourceRect.isEmpty()) {
+        return;
+    }
+
+    QImage content(physicalSize, QImage::Format_ARGB32_Premultiplied);
+    content.fill(palette().color(QPalette::Window));
+    {
+        QPainter painter(&content);
+        painter.drawPixmap(QRect(QPoint(0, 0), physicalSize), view->viewport()->grab(sourceRect));
+    }
+
+    m_backdrop = KFrostedGlass::render(content, palette().color(QPalette::Window), 10.0 * dpr);
+    update();
 }
 
 void KItemListHeaderWidget::mousePressEvent(QGraphicsSceneMouseEvent *event)

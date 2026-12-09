@@ -12,7 +12,9 @@
 
 #include <QGraphicsWidget>
 #include <QHash>
+#include <QImage>
 #include <QList>
+#include <QTimer>
 
 class KItemModelBase;
 
@@ -56,6 +58,15 @@ public:
     qreal rightPadding() const;
 
     qreal minimumColumnWidth() const;
+
+    /**
+     * Enables a frosted-glass background that shows the content below the header.
+     * Used when the header is overlaid by a floating toolbar.
+     */
+    void setBackdropEnabled(bool enabled);
+
+    /** Requests a new snapshot of the content below the header, coalesced per frame. */
+    void scheduleBackdropUpdate();
 
     void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget = nullptr) override;
 
@@ -110,6 +121,7 @@ protected:
 private Q_SLOTS:
     void slotSortRoleChanged(const QByteArray &current, const QByteArray &previous);
     void slotSortOrderChanged(Qt::SortOrder current, Qt::SortOrder previous);
+    void updateBackdrop();
 
 private:
     struct Grip {
@@ -176,6 +188,11 @@ private:
         int index = -1;
     };
     MovingRole m_movingRole;
+
+    /** Frosted-glass background showing the content below the header. */
+    QImage m_backdrop;
+    QTimer m_backdropTimer;
+    bool m_backdropEnabled;
 };
 
 #endif

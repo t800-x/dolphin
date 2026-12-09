@@ -60,6 +60,7 @@ private Q_SLOTS:
     void testTheFilesOnScreenStayOnScreenWhenTheViewGetsNarrower();
     void testTheViewComesBackToWhereItWasWhenTheWidthDoes();
     void testTheLastRowStaysClearOfTheStatusBarWhenTheViewGetsWider();
+    void testTheTopInsetPushesTheItemsDown();
 
     void testTheViewStaysAtTheStartOrTheEndWhenResized_data();
     void testTheViewStaysAtTheStartOrTheEndWhenResized();
@@ -178,6 +179,33 @@ bool DolphinItemListViewTest::resizeContainer(const QSize &size)
     return QTest::qWaitFor([this, size]() {
         return m_container->size() == size;
     });
+}
+
+/**
+ * A top inset, as a floating toolbar needs, keeps the first row visible at the top of the list,
+ * while the items can still be scrolled under it.
+ */
+void DolphinItemListViewTest::testTheTopInsetPushesTheItemsDown()
+{
+    constexpr qreal inset = 40;
+    QVERIFY(showViewWithFiles(KStandardItemListView::IconsLayout, QSize(600, 500)));
+
+    m_view->setTopOverlayInset(inset);
+    QVERIFY2(m_view->itemRect(0).top() >= inset,
+             qPrintable(QStringLiteral("the first item starts at %1, above the inset at %2").arg(m_view->itemRect(0).top()).arg(inset)));
+
+    // Scrolling moves the items under the inset instead of leaving an empty band.
+    m_view->setScrollOffset(m_view->maximumScrollOffset() - m_view->size().height());
+    QVERIFY(m_view->itemRect(0).top() < inset);
+
+    // The inset is part of the scrollable area, so the last item stays reachable.
+    const int lastItem = m_model->count() - 1;
+    QVERIFY(m_view->itemRect(lastItem).bottom() <= m_view->size().height());
+
+    // Without the inset the first row is back at the very top.
+    m_view->setScrollOffset(0);
+    m_view->setTopOverlayInset(0);
+    QVERIFY(m_view->itemRect(0).top() < inset);
 }
 
 /**

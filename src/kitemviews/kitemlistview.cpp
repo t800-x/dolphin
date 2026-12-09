@@ -107,6 +107,8 @@ KItemListView::KItemListView(QGraphicsWidget *parent)
     , m_headerWidget(nullptr)
     , m_indicatorAnimation(nullptr)
     , m_statusBarOffset(0)
+    , m_headerHeight(0)
+    , m_topOverlayInset(0)
     , m_dropIndicator()
     , m_sizeHintResolver(nullptr)
 {
@@ -482,11 +484,9 @@ int KItemListView::selectedItemOnScreen() const
         return -1;
     }
 
-    // Visible area of the current layout, minus header and statusbar.
+    // Visible area of the current layout, minus header, top overlay and statusbar.
     QRectF itemArea(QPointF(0, 0), m_layouter->size());
-    if (m_headerWidget->isVisible()) {
-        itemArea.setTop(m_headerWidget->size().height());
-    }
+    itemArea.setTop(m_topOverlayInset + m_headerHeight);
     itemArea.setBottom(itemArea.bottom() - m_statusBarOffset);
     const auto isOnScreen = [this, &itemArea](int index) {
         return itemRect(index).intersects(itemArea);
@@ -521,11 +521,7 @@ qreal KItemListView::scrollSingleStep() const
 
 qreal KItemListView::verticalPageStep() const
 {
-    qreal headerHeight = 0;
-    if (m_headerWidget->isVisible()) {
-        headerHeight = m_headerWidget->size().height();
-    }
-    return size().height() - headerHeight;
+    return size().height() - m_topOverlayInset - m_headerHeight;
 }
 
 std::optional<int> KItemListView::itemAt(const QPointF &pos) const
@@ -729,10 +725,7 @@ void KItemListView::scrollToItem(int index, ViewItemPosition viewItemPosition)
 qreal KItemListView::scrollDeltaToShowItem(int index, ViewItemPosition viewItemPosition, qreal atOffset) const
 {
     QRectF viewGeometry = geometry();
-    if (m_headerWidget->isVisible()) {
-        const qreal headerHeight = m_headerWidget->size().height();
-        viewGeometry.adjust(0, headerHeight, 0, 0);
-    }
+    viewGeometry.adjust(0, m_topOverlayInset + m_headerHeight, 0, 0);
     if (m_statusBarOffset != 0) {
         viewGeometry.adjust(0, 0, 0, -m_statusBarOffset);
     }
@@ -894,7 +887,7 @@ void KItemListView::setHeaderVisible(bool visible)
         QStyleOptionHeader option;
         const QSize headerSize = style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize());
 
-        m_headerWidget->setPos(0, 0);
+        m_headerWidget->setPos(0, m_topOverlayInset);
         m_headerWidget->resize(size().width(), headerSize.height());
         m_headerWidget->setModel(m_model);
         m_headerWidget->setColumns(m_visibleRoles);
@@ -908,8 +901,10 @@ void KItemListView::setHeaderVisible(bool visible)
         connect(m_headerWidget, &KItemListHeaderWidget::columnHovered, this, &KItemListView::columnHovered);
         connect(m_headerWidget, &KItemListHeaderWidget::columnUnHovered, this, &KItemListView::columnUnHovered);
 
-        m_layouter->setHeaderHeight(headerSize.height());
+        m_headerHeight = headerSize.height();
         m_headerWidget->setVisible(true);
+        m_headerWidget->setBackdropEnabled(m_topOverlayInset > 0);
+        updateLayouterHeaderHeight();
     } else if (!visible && m_headerWidget->isVisible()) {
         disconnect(m_headerWidget, &KItemListHeaderWidget::columnWidthChanged, this, &KItemListView::slotHeaderColumnWidthChanged);
         disconnect(m_headerWidget, &KItemListHeaderWidget::sidePaddingChanged, this, &KItemListView::slotSidePaddingChanged);
@@ -919,8 +914,10 @@ void KItemListView::setHeaderVisible(bool visible)
         disconnect(m_headerWidget, &KItemListHeaderWidget::columnHovered, this, &KItemListView::columnHovered);
         disconnect(m_headerWidget, &KItemListHeaderWidget::columnUnHovered, this, &KItemListView::columnUnHovered);
 
-        m_layouter->setHeaderHeight(0);
+        m_headerHeight = 0;
         m_headerWidget->setVisible(false);
+        m_headerWidget->setBackdropEnabled(false);
+        updateLayouterHeaderHeight();
     }
 }
 
@@ -1056,6 +1053,28 @@ void KItemListView::setStatusBarOffset(int offset)
         if (m_layouter) {
             m_layouter->setStatusBarOffset(offset);
         }
+    }
+}
+
+void KItemListView::setTopOverlayInset(qreal inset)
+{
+    if (qFuzzyCompare(m_topOverlayInset + 1.0, inset + 1.0)) {
+        return;
+    }
+
+    m_topOverlayInset = inset;
+    if (m_headerWidget->isVisible()) {
+        m_headerWidget->setPos(0, inset);
+        m_headerWidget->setBackdropEnabled(inset > 0);
+    }
+    updateLayouterHeaderHeight();
+    doLayout(NoAnimation);
+}
+
+void KItemListView::updateLayouterHeaderHeight()
+{
+    if (m_layouter) {
+        m_layouter->setHeaderHeight(m_topOverlayInset + m_headerHeight);
     }
 }
 
@@ -1272,6 +1291,10 @@ void KItemListView::onScrollOffsetChanged(qreal current, qreal previous)
 {
     Q_UNUSED(current)
     Q_UNUSED(previous)
+
+    if (m_headerWidget->isVisible()) {
+        m_headerWidget->scheduleBackdropUpdate();
+    }
 }
 
 void KItemListView::onVisibleRolesChanged(const QList<QByteArray> &current, const QList<QByteArray> &previous)
@@ -1712,6 +1735,10 @@ void KItemListView::slotItemsMoved(const KItemRange &itemRange, const QList<int>
 
 void KItemListView::slotItemsChanged(const KItemRangeList &itemRanges, const QSet<QByteArray> &roles)
 {
+    if (m_headerWidget->isVisible()) {
+        m_headerWidget->scheduleBackdropUpdate();
+    }
+
     const bool updateSizeHints = itemSizeHintUpdateRequired(roles);
     if (updateSizeHints && m_itemSize.isEmpty()) {
         updatePreferredColumnWidths(itemRanges);

@@ -106,6 +106,7 @@ void DolphinColumnsView::initColumnsUi()
     topLayout()->addWidget(m_scrollArea);
     m_scrollArea->horizontalScrollBar()->installEventFilter(this);
     connect(m_scrollArea->horizontalScrollBar(), &QScrollBar::valueChanged, this, &DolphinView::scrollBarsChanged);
+    connect(m_scrollArea->horizontalScrollBar(), &QScrollBar::valueChanged, this, &DolphinView::contentChanged);
 
     m_scrollArea->hide();
 
@@ -220,6 +221,16 @@ void DolphinColumnsView::setStatusBarOffset(int offset)
     for (DolphinColumnPane *pane : std::as_const(m_columns)) {
         if (KItemListView *view = pane->controller()->view()) {
             view->setStatusBarOffset(offset);
+        }
+    }
+}
+
+void DolphinColumnsView::setTopOverlayInset(qreal inset)
+{
+    m_topOverlayInset = inset;
+    for (DolphinColumnPane *pane : std::as_const(m_columns)) {
+        if (KItemListView *view = pane->controller()->view()) {
+            view->setTopOverlayInset(inset);
         }
     }
 }
@@ -842,6 +853,8 @@ DolphinColumnPane *DolphinColumnsView::insertPane(int index, const QUrl &dirUrl)
     auto *pane = new DolphinColumnPane(model, nullptr);
     if (KItemListView *paneView = pane->controller()->view()) {
         paneView->setStatusBarOffset(m_statusBarOffset);
+        paneView->setTopOverlayInset(m_topOverlayInset);
+        connectContentSignals(paneView, pane->container());
     }
     pane->setPreviewsShown(previewsShown());
     pane->setZoomLevel(zoomLevel());

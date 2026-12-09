@@ -38,6 +38,7 @@
 #include <KFileItem>
 #include <KProtocolManager>
 #include <KStandardAction>
+#include <KToolBar>
 
 #include <QAccessible>
 #include <QApplication>
@@ -123,6 +124,7 @@ private Q_SLOTS:
     void testTheSelectionModeBarFollowsAViewOfAnotherMode();
     void testTheSecondViewOfASplitReportsARedirectionAsTheFirst();
     void testNavigatorButtonsKeepTheRowHeight();
+    void testToolBarFloatsAboveTheView();
     void cleanupTestCase();
 
 private:
@@ -2809,6 +2811,28 @@ void DolphinMainWindowTest::testNavigatorButtonsKeepTheRowHeight()
         QCOMPARE(navigatorWidget->sizeHint().height(), rowHeight);
         button->hide();
     }
+}
+
+/** The toolbar floats over the view instead of taking a row of the layout above it. */
+void DolphinMainWindowTest::testToolBarFloatsAboveTheView()
+{
+    TestDir dir;
+    dir.createFiles({QStringLiteral("first.txt"), QStringLiteral("second.txt")});
+    m_mainWindow->openDirectories({dir.url()}, false);
+    m_mainWindow->show();
+    QVERIFY(QTest::qWaitForWindowExposed(m_mainWindow.data()));
+
+    KToolBar *toolbar = m_mainWindow->toolBar();
+    QCOMPARE(toolbar->parentWidget(), m_mainWindow->centralWidget());
+    QVERIFY(!toolbar->isHidden());
+
+    // The view starts under the toolbar, but its first row is kept clear of it.
+    auto *container = m_mainWindow->activeViewContainer()->view()->itemListContainer();
+    QVERIFY(container->isVisible());
+    KItemListView *view = container->controller()->view();
+    QVERIFY(view);
+    QTRY_VERIFY(view->model()->count() > 0);
+    QTRY_VERIFY(view->itemRect(0).top() >= toolbar->height());
 }
 
 void DolphinMainWindowTest::cleanupTestCase()

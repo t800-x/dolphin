@@ -49,6 +49,7 @@ class KToolBarPopupAction;
 class QToolButton;
 class PlacesPanel;
 class TerminalPanel;
+class FrostedBackdrop;
 class ServiceMenuShortcutManager;
 
 /** Used to identify that a custom command should be triggered on a view background double-click.*/
@@ -276,6 +277,9 @@ protected:
 
     /** @see QWidget::paintEvent() */
     void paintEvent(QPaintEvent *event) override;
+
+    /** @see QObject::eventFilter() */
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     /** @see QMainWindow::closeEvent() */
     void closeEvent(QCloseEvent *event) override;
@@ -737,11 +741,21 @@ private:
     void updateAllowedToolbarAreas();
 
     /**
-     * Moves the main toolbar out of the toolbar area into the central widget, so that
-     * the side panels span the full height of the window and the toolbar only starts
-     * to the right of them.
+     * Moves the main toolbar out of the toolbar area and makes it float above the
+     * central widget, so that the side panels span the full height of the window and
+     * the file views scroll underneath the toolbar.
      */
-    void moveToolBarToCentralArea();
+    void overlayToolBar();
+
+    /** Coalesces geometry updates of the floating toolbar into one per event loop. */
+    void scheduleToolBarOverlayUpdate();
+
+    /**
+     * Places the floating toolbar on top of the active view(s) and tells the views
+     * how much of their top is covered, so that items start below it but still
+     * scroll under it.
+     */
+    void updateToolBarOverlay();
 
     /**
      * Sets the background of the location bar(s) on if they are inside the toolbar,
@@ -823,6 +837,9 @@ private:
     QTimer *m_sessionSaveTimer;
     QFutureWatcher<void> *m_sessionSaveWatcher;
     bool m_sessionSaveScheduled;
+
+    FrostedBackdrop *m_toolBarBackdrop = nullptr;
+    QTimer *m_toolBarOverlayTimer = nullptr;
 
     KIO::CommandLauncherJob *m_job;
 

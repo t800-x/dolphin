@@ -203,6 +203,7 @@ DolphinView::DolphinView(const QUrl &url, QWidget *parent, std::optional<Mode> i
     connect(m_container->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         hideToolTip();
     });
+    connectContentSignals(m_view, m_container);
 
     m_showLoadingPlaceholderTimer = new QTimer(this);
     m_showLoadingPlaceholderTimer->setInterval(500);
@@ -1667,6 +1668,29 @@ void DolphinView::slotModelChanged(KItemModelBase *current, KItemModelBase *prev
         KFileItemModel *fileItemModel = static_cast<KFileItemModel *>(current);
         connect(fileItemModel, &KFileItemModel::directoryLoadingCompleted, this, &DolphinView::slotDirectoryLoadingCompleted);
         m_versionControlObserver->setModel(fileItemModel);
+        connectContentSignals(m_container->controller()->view(), m_container);
+    }
+}
+
+void DolphinView::connectContentSignals(KItemListView *view, KItemListContainer *container)
+{
+    if (view) {
+        connect(view, &KItemListView::scrollOffsetChanged, this, &DolphinView::contentChanged, Qt::UniqueConnection);
+
+        if (KItemModelBase *model = view->model()) {
+            connect(model, &KItemModelBase::itemsInserted, this, &DolphinView::contentChanged, Qt::UniqueConnection);
+            connect(model, &KItemModelBase::itemsRemoved, this, &DolphinView::contentChanged, Qt::UniqueConnection);
+            connect(model, &KItemModelBase::itemsMoved, this, &DolphinView::contentChanged, Qt::UniqueConnection);
+            connect(model, &KItemModelBase::itemsChanged, this, &DolphinView::contentChanged, Qt::UniqueConnection);
+        }
+    }
+
+    if (container) {
+        connect(container->verticalScrollBar(), &QScrollBar::valueChanged, this, &DolphinView::contentChanged, Qt::UniqueConnection);
+        connect(container->horizontalScrollBar(), &QScrollBar::valueChanged, this, &DolphinView::contentChanged, Qt::UniqueConnection);
+        if (KItemListController *controller = container->controller()) {
+            connect(controller->selectionManager(), &KItemListSelectionManager::selectionChanged, this, &DolphinView::contentChanged, Qt::UniqueConnection);
+        }
     }
 }
 
@@ -2957,6 +2981,14 @@ void DolphinView::setStatusBarOffset(int offset)
     KItemListView *view = m_container->controller()->view();
     if (view) {
         view->setStatusBarOffset(offset);
+    }
+}
+
+void DolphinView::setTopOverlayInset(qreal inset)
+{
+    KItemListView *view = m_container->controller()->view();
+    if (view) {
+        view->setTopOverlayInset(inset);
     }
 }
 

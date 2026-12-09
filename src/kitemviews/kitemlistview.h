@@ -330,6 +330,13 @@ public:
      */
     void setStatusBarOffset(int offset);
 
+    /**
+     * Set the top offset that is overlaid by another widget, for example a floating
+     * toolbar. Items start below the inset so that none of them is hidden by the
+     * overlay, but they can still be scrolled under it.
+     */
+    void setTopOverlayInset(qreal inset);
+
 Q_SIGNALS:
     void scrollOrientationChanged(Qt::Orientation current, Qt::Orientation previous);
     void scrollOffsetChanged(qreal current, qreal previous);
@@ -535,6 +542,9 @@ private:
 
     /** @return The scroll offset showing the end of the list, statusbar offset included. */
     qreal maximumVisibleScrollOffset() const;
+
+    /** Hand the top overlay inset and the header height to the layouter. */
+    void updateLayouterHeaderHeight();
 
     /**
      * @return How far to scroll from \a atOffset, current or not, to show \a index as
@@ -868,6 +878,11 @@ private:
     QPropertyAnimation *m_indicatorAnimation;
 
     int m_statusBarOffset;
+
+    /** Height of the visible header widget, without the top overlay inset. */
+    qreal m_headerHeight;
+    /** Part of the view at the top that is covered by an overlay, e.g. a floating toolbar. */
+    qreal m_topOverlayInset;
 
     // When dragging items into the view where the sort-role of the model
     // is empty, a visual indicator should be shown during dragging where

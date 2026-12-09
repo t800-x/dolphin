@@ -34,6 +34,7 @@ class DolphinItemListView;
 class KFileItemModel;
 class KItemListContainer;
 class KItemListController;
+class KItemListView;
 class KItemModelBase;
 class KItemSet;
 class ToolTipManager;
@@ -439,6 +440,12 @@ public:
     virtual void setStatusBarOffset(int offset);
 
     /**
+     * Set the top inset that is overlaid by another widget, for example a floating
+     * toolbar. Items start below the inset, but can still scroll under it.
+     */
+    virtual void setTopOverlayInset(qreal inset);
+
+    /**
      * Expands to directory if in detail mode
      */
     void expandToUrl(const QUrl &directory);
@@ -584,6 +591,13 @@ Q_SIGNALS:
      * Is emitted when a scroll bar of the view is shown, hidden or moved.
      */
     void scrollBarsChanged();
+
+    /**
+     * Is emitted whenever what the view shows changed, for example because it was
+     * scrolled or because items were loaded or modified. Used to keep an overlay
+     * on top of the view, like the floating toolbar, in sync with its content.
+     */
+    void contentChanged();
 
     /**
      * Is emitted if a new tab should be opened for the URL \a url.
@@ -803,6 +817,12 @@ protected:
     /** @internal Accessors for subclasses (e.g. DolphinColumnsView). */
     QVBoxLayout *topLayout() const;
     KItemListContainer *itemListContainer() const;
+
+    /**
+     * Connects the signals that announce a change of what the view shows, see
+     * contentChanged(). Called for the main view and for every column pane.
+     */
+    void connectContentSignals(KItemListView *view, KItemListContainer *container);
     /** Connects the signals of @p controller that every item view of this view forwards. */
     QList<QMetaObject::Connection> connectItemController(KItemListController *controller);
     /** Shows the tooltip and the information for @p item, hovered at @p index in @p container. */

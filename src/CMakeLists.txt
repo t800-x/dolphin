@@ -93,6 +93,7 @@ target_sources(dolphinprivate PRIVATE
     kitemviews/private/kdirectorycontentscounterworker.cpp
     kitemviews/private/kfileitemclipboard.cpp
     kitemviews/private/kfileitemmodelfilter.cpp
+    kitemviews/private/kfrostedglass.cpp
     kitemviews/private/kitemlistheaderwidget.cpp
     kitemviews/private/kitemlistkeyboardsearchmanager.cpp
     kitemviews/private/kitemlistroleeditor.cpp
@@ -150,6 +151,7 @@ target_sources(dolphinprivate PRIVATE
     kitemviews/private/kdirectorycontentscounterworker.h
     kitemviews/private/kfileitemclipboard.h
     kitemviews/private/kfileitemmodelfilter.h
+    kitemviews/private/kfrostedglass.h
     kitemviews/private/kitemlistheaderwidget.h
     kitemviews/private/kitemlistkeyboardsearchmanager.h
     kitemviews/private/kitemlistroleeditor.h
@@ -334,6 +336,7 @@ target_sources(dolphinstatic PRIVATE
     dolphinnavigatorswidgetaction.cpp
     dolphintabbar.cpp
     dolphinpackageinstaller.cpp
+    frostedbackdrop.cpp
     dolphinplacesmodelsingleton.cpp
     dolphinrecenttabsmenu.cpp
     dolphintabpage.cpp
@@ -391,6 +394,7 @@ target_sources(dolphinstatic PRIVATE
     dolphinnavigatorswidgetaction.h
     dolphintabbar.h
     dolphinpackageinstaller.h
+    frostedbackdrop.h
     dolphinplacesmodelsingleton.h
     dolphinrecenttabsmenu.h
     dolphintabpage.h

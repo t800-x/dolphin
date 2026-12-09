@@ -55,6 +55,7 @@ public:
     int horizontalScrollBarHeight() const override;
     int verticalScrollBarWidth() const override;
     void setStatusBarOffset(int offset) override;
+    void setTopOverlayInset(qreal inset) override;
     bool handleSpaceAsNormalKey() const override;
     /// A drag starts from the controller of one of the columns.
     KItemListController *draggingController() const override;
@@ -178,6 +179,7 @@ private:
     qreal m_dragStartX = 0;
 
     int m_statusBarOffset = 0;
+    qreal m_topOverlayInset = 0;
 
     bool m_switchingColumns = false;
     /// setUrl() decides the url, the columns follow it.

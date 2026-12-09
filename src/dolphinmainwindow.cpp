@@ -32,6 +32,7 @@
 #if KIO_VERSION >= QT_VERSION_CHECK(6, 24, 0)
 #include "servicemenushortcutmanager.h"
 #endif
+#include "frostedbackdrop.h"
 #include "settings/dolphinsettingsdialog.h"
 #include "statusbar/diskspaceusagemenu.h"
 #include "views/dolphinnewfilemenuobserver.h"
@@ -258,7 +259,7 @@ DolphinMainWindow::DolphinMainWindow()
         addHamburgerMenuToToolbar();
     }
 
-    moveToolBarToCentralArea();
+    overlayToolBar();
 
     updateAllowedToolbarAreas();
     updateNavigatorsBackground();
@@ -302,6 +303,10 @@ DolphinMainWindow::~DolphinMainWindow()
             centralWidget()->layout()->removeWidget(toolbar);
         }
         toolbar->setParent(this);
+    }
+
+    if (QCoreApplication::instance()) {
+        QCoreApplication::instance()->removeEventFilter(this);
     }
 }
 
@@ -3017,42 +3022,165 @@ void DolphinMainWindow::updateSplitActions()
     m_splitViewMenuAction->setIcon(m_splitViewAction->icon());
 }
 
-void DolphinMainWindow::moveToolBarToCentralArea()
+void DolphinMainWindow::overlayToolBar()
 {
     KToolBar *toolbar = toolBar();
-    if (!toolbar) {
-        return;
-    }
-
-    QVBoxLayout *centralLayout = nullptr;
-    if (QWidget *central = centralWidget()) {
-        centralLayout = qobject_cast<QVBoxLayout *>(central->layout());
-    }
-
-    if (centralLayout && centralLayout->indexOf(toolbar) >= 0) {
+    QWidget *central = centralWidget();
+    if (!toolbar || !central) {
         return;
     }
 
     // The toolbar area always spans the full width of the window, above the dock areas.
-    // Moving the toolbar into the central widget lets the side panels occupy the full
-    // height of the window, with the toolbar starting to the right of them.
+    // Taking the toolbar out of it lets the side panels occupy the full height of the
+    // window, and lets the views scroll underneath the toolbar.
     const bool toolbarWasHidden = toolbar->isHidden();
     removeToolBar(toolbar);
 
-    if (!centralLayout) {
-        QWidget *content = takeCentralWidget();
-        auto *central = new QWidget(this);
-        centralLayout = new QVBoxLayout(central);
+    if (central == m_tabWidget) {
+        // Give the floating toolbar something to float above.
+        takeCentralWidget();
+        central = new QWidget(this);
+        auto *centralLayout = new QVBoxLayout(central);
         centralLayout->setContentsMargins(0, 0, 0, 0);
         centralLayout->setSpacing(0);
-        if (content) {
-            centralLayout->addWidget(content);
-        }
+        centralLayout->addWidget(m_tabWidget);
         setCentralWidget(central);
+    } else if (QLayout *centralLayout = central->layout()) {
+        centralLayout->removeWidget(toolbar);
     }
 
-    centralLayout->insertWidget(0, toolbar);
+    toolbar->setParent(central);
+    toolbar->setMovable(false);
+
+    if (!m_toolBarBackdrop || m_toolBarBackdrop->parentWidget() != toolbar) {
+        delete m_toolBarBackdrop;
+        m_toolBarBackdrop = new FrostedBackdrop(m_tabWidget, toolbar);
+        m_toolBarBackdrop->lower();
+    }
+    m_toolBarBackdrop->setGeometry(toolbar->rect());
     toolbar->setVisible(!toolbarWasHidden);
+
+    // Any layout change below the toolbar can move it or change what it covers.
+    qApp->removeEventFilter(this);
+    qApp->installEventFilter(this);
+    scheduleToolBarOverlayUpdate();
+}
+
+void DolphinMainWindow::scheduleToolBarOverlayUpdate()
+{
+    if (!m_toolBarOverlayTimer) {
+        m_toolBarOverlayTimer = new QTimer(this);
+        m_toolBarOverlayTimer->setSingleShot(true);
+        m_toolBarOverlayTimer->setInterval(0);
+        connect(m_toolBarOverlayTimer, &QTimer::timeout, this, &DolphinMainWindow::updateToolBarOverlay);
+    }
+
+    if (!m_toolBarOverlayTimer->isActive()) {
+        m_toolBarOverlayTimer->start();
+    }
+}
+
+void DolphinMainWindow::updateToolBarOverlay()
+{
+    KToolBar *toolbar = toolBar();
+    QWidget *central = centralWidget();
+    if (!toolbar || !central || !m_toolBarBackdrop) {
+        return;
+    }
+
+    // KXmlGui can put the toolbar back into a toolbar area (for example when it is shown
+    // again). Move it back into the overlay before positioning it.
+    if (toolBarArea(toolbar) != Qt::NoToolBarArea) {
+        overlayToolBar();
+        return;
+    }
+
+    QVector<DolphinViewContainer *> containers;
+    if (DolphinTabPage *page = m_tabWidget->currentTabPage()) {
+        containers << page->primaryViewContainer();
+        if (page->splitViewEnabled()) {
+            containers << page->secondaryViewContainer();
+        }
+    }
+    containers.removeAll(nullptr);
+
+    // The toolbar starts where the topmost view starts: below the tab bar and below
+    // any message, search or selection bar, so that none of them is covered.
+    int viewportTop = 0;
+    bool hasViewport = false;
+    for (DolphinViewContainer *container : std::as_const(containers)) {
+        DolphinView *view = container->view();
+        if (!view || !central->isAncestorOf(view)) {
+            continue;
+        }
+        const int top = view->mapTo(central, QPoint(0, 0)).y();
+        viewportTop = hasViewport ? qMax(viewportTop, top) : top;
+        hasViewport = true;
+
+        // Keep the frosted background in sync with what the view shows.
+        connect(view, &DolphinView::contentChanged, m_toolBarBackdrop, &FrostedBackdrop::scheduleRefresh, Qt::UniqueConnection);
+    }
+
+    if (!hasViewport || toolbar->isHidden()) {
+        for (DolphinViewContainer *container : std::as_const(containers)) {
+            if (DolphinView *view = container->view()) {
+                view->setTopOverlayInset(0);
+            }
+        }
+        return;
+    }
+
+    const int width = central->width();
+    toolbar->resize(width, toolbar->sizeHint().height());
+    const int height = toolbar->height();
+    viewportTop = qBound(0, viewportTop, qMax(0, central->height() - height));
+
+    const QRect geometry(0, viewportTop, width, height);
+    if (toolbar->geometry() != geometry) {
+        toolbar->setGeometry(geometry);
+    }
+    toolbar->raise();
+
+    m_toolBarBackdrop->setGeometry(toolbar->rect());
+    m_toolBarBackdrop->lower();
+    m_toolBarBackdrop->scheduleRefresh();
+
+    for (DolphinViewContainer *container : std::as_const(containers)) {
+        DolphinView *view = container->view();
+        if (!view || !central->isAncestorOf(view)) {
+            continue;
+        }
+        const int top = view->mapTo(central, QPoint(0, 0)).y();
+        view->setTopOverlayInset(qMax(0, viewportTop + height - top));
+    }
+}
+
+bool DolphinMainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (m_toolBarBackdrop) {
+        if (event->type() == QEvent::ApplicationPaletteChange) {
+            m_toolBarBackdrop->scheduleRefresh();
+        } else {
+            switch (event->type()) {
+            case QEvent::Resize:
+            case QEvent::Move:
+            case QEvent::Show:
+            case QEvent::Hide:
+            case QEvent::LayoutRequest: {
+                auto *widget = qobject_cast<QWidget *>(watched);
+                QWidget *central = centralWidget();
+                if (widget && central && (widget == central || central->isAncestorOf(widget))) {
+                    scheduleToolBarOverlayUpdate();
+                }
+                break;
+            }
+            default:
+                break;
+            }
+        }
+    }
+
+    return KXmlGuiWindow::eventFilter(watched, event);
 }
 
 void DolphinMainWindow::updateAllowedToolbarAreas()
@@ -3262,7 +3390,7 @@ void DolphinMainWindow::saveNewToolbarConfig()
     updateAllowedToolbarAreas();
     updateNavigatorsBackground();
     (static_cast<KHamburgerMenu *>(actionCollection()->action(KStandardAction::name(KStandardAction::HamburgerMenu))))->hideActionsOf(toolBar());
-    moveToolBarToCentralArea();
+    overlayToolBar();
 }
 
 void DolphinMainWindow::toggleTerminalPanelFocus()
